@@ -1,0 +1,143 @@
+.vlm-root {
+  --vlm-surface: var(--background-primary, #fdfefd);
+  --vlm-copy: var(--text-normal, #203342);
+  --vlm-muted: var(--text-muted, #61747f);
+  --vlm-stroke: color-mix(in srgb, var(--vlm-muted) 67%, var(--vlm-surface));
+  --vlm-accent: #147d86;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  color: var(--vlm-copy);
+  background: var(--vlm-surface);
+  font: 13px/1.5 var(--font-interface, "Microsoft YaHei", sans-serif);
+}
+.theme-dark .vlm-root { --vlm-accent: #56c5c9; }
+.vlm-root .vlm-stage {
+  flex: 1 1 0;
+  position: relative;
+  overflow: hidden;
+  min-height: 170px;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--vlm-muted) 15%, transparent) .8px, transparent 1px);
+  background-size: 22px 22px;
+}
+.vlm-root .vlm-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  overflow: hidden;
+}
+.vlm-root .vlm-canvas.vlm-panning, .vlm-root .vlm-panning * { cursor: grabbing; }
+.vlm-root .vlm-node, .vlm-root .vlm-edge { cursor: pointer; outline: none; }
+.vlm-root .vlm-node, .vlm-root .vlm-edge { transition: opacity .12s; }
+.vlm-root .vlm-halo { fill: var(--vlm-dot); fill-opacity: .095; }
+.vlm-root .vlm-outline { fill: var(--vlm-surface); stroke: var(--vlm-dot); stroke-width: 1; stroke-opacity: 0; }
+.vlm-root .vlm-dot { fill: var(--vlm-dot); }
+.theme-dark .vlm-root .vlm-dot { filter: brightness(1.28); }
+.vlm-root .vlm-core { fill: var(--vlm-surface); }
+.vlm-root .vlm-node.vlm-chosen .vlm-outline, .vlm-root .vlm-node.vlm-active .vlm-outline {stroke-opacity: 1; stroke-width: 1.6;}
+.vlm-root .vlm-node.vlm-unweighted:not(.vlm-chosen) { opacity: .54; }
+.vlm-root .vlm-node:focus-visible .vlm-outline { stroke-opacity: 1; stroke-width: 2.5; }
+.vlm-root .vlm-node text, .vlm-root .vlm-edge text, .vlm-root .vlm-group-titles text {
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  stroke: var(--vlm-surface);
+  stroke-width: 5px;
+}
+.vlm-root .vlm-title { font-size: 13px; font-weight: 500; fill: var(--vlm-copy); }
+.vlm-root .vlm-ref { font-size: 11px; font-weight: 500; fill: var(--vlm-muted); }
+.vlm-root .vlm-chosen .vlm-title { font-size: 14px; font-weight: 650; }
+.vlm-root .vlm-chosen .vlm-ref { fill: var(--vlm-dot); font-weight: 650; }
+.theme-dark .vlm-root .vlm-chosen .vlm-ref { fill: var(--vlm-copy); }
+.vlm-root .vlm-edge .vlm-line { fill: none; stroke: var(--vlm-stroke); stroke-width: 1.4; }
+.vlm-root .vlm-marker-plain, .vlm-root .vlm-marker-reading { fill: var(--vlm-stroke); }
+.vlm-root .vlm-marker-active { fill: var(--vlm-accent); }
+.vlm-root .vlm-edge.vlm-reading .vlm-line { stroke-dasharray: 5 4; }
+.vlm-root .vlm-edge .vlm-hit { stroke: transparent; stroke-width: 14; fill: none; pointer-events: stroke; }
+.vlm-root .vlm-edge text { font-size: 10.5px; fill: var(--vlm-muted); font-weight: 500; }
+.vlm-root .vlm-edge.vlm-active text { fill: var(--vlm-accent); }
+.vlm-root .vlm-edge.vlm-active .vlm-line, .vlm-root .vlm-edge:focus-visible .vlm-line { stroke: var(--vlm-accent); stroke-width: 2.3; }
+.vlm-root .vlm-overview .vlm-edge:not(.vlm-active) { opacity: .27; }
+.vlm-root .vlm-overview .vlm-edge.vlm-direct:not(.vlm-active) { opacity: .9; }
+.vlm-root .vlm-overview .vlm-node .vlm-dot { stroke: var(--vlm-dot); stroke-width: 9; }
+.vlm-root .vlm-overview .vlm-edge.vlm-direct .vlm-line { stroke: var(--vlm-accent); stroke-width: 3; }
+.vlm-root .vlm-tracing .vlm-edge:not(.vlm-active) { opacity: .15; }
+.vlm-root .vlm-tracing .vlm-node:not(.vlm-active):not(.vlm-chosen) { opacity: .38; }
+.vlm-root .vlm-group-titles text { fill: var(--vlm-muted); font-weight: 600; }
+.vlm-root .vlm-far .vlm-node:not(.vlm-active) .vlm-label,
+.vlm-root .vlm-far .vlm-edge text { display: none; }
+.vlm-root .vlm-overview .vlm-node:not(.vlm-singleton):not(.vlm-chosen):not(:hover):not(:focus-visible) .vlm-label { display: none; }
+.vlm-root .vlm-controls {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  display: flex;
+  border: 1px solid var(--background-modifier-border, #d8e2e5);
+  border-radius: 8px;
+  background: var(--vlm-surface);
+  overflow: hidden;
+}
+.vlm-root .vlm-controls .vlm-control {
+  height: 29px;
+  min-width: 30px;
+  padding: 0 6px;
+  color: var(--vlm-copy);
+  font: inherit;
+  font-size: 15px;
+  line-height: 28px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.vlm-root .vlm-control:nth-child(2) { font-size: 11px; min-width: 46px; color: var(--vlm-muted); }
+.vlm-root .vlm-control:hover { background: var(--background-modifier-hover, #edf1f2); }
+.vlm-root .vlm-tip {
+  position: absolute;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(310px, calc(100% - 14px));
+  max-height: 72%;
+  overflow: hidden;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  padding: 10px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border, #d8e2e5);
+  background: var(--vlm-surface);
+  box-shadow: 0 5px 20px rgb(20 36 49 / 12%);
+}
+.vlm-root .vlm-tip strong, .vlm-root .vlm-tip small { display: block; }
+.vlm-root .vlm-tip strong { font-size: 13px; margin-bottom: 4px; }
+.vlm-root .vlm-tip small { margin-top: 5px; font-size: 11px; color: var(--vlm-muted); }
+.vlm-root .vlm-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  flex-shrink: 0;
+  color: var(--vlm-muted);
+  padding: 9px 15px;
+  font-size: 11px;
+  border-top: 1px solid var(--background-modifier-border, #e2e7e9);
+}
+.vlm-root .vlm-code { display: inline-flex; align-items: center; gap: 5px; }
+.vlm-root .vlm-code::before { content: ""; width: 8px; height: 8px; background: var(--vlm-dot); border-radius: 50%; }
+.vlm-root .vlm-size-key { margin-left: auto; }
+.vlm-root .vlm-lone, .vlm-root .vlm-empty { text-align: center; color: var(--vlm-muted); }
+.vlm-root .vlm-empty { margin: auto; }
+.vlm-root .vlm-lone { position: absolute; inset: auto 0 7px; font-size: 12px; pointer-events: none; }
+.vlm-root .vlm-empty { padding: 2em; }
+.vlm-root .vlm-tip[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .vlm-root .vlm-node, .vlm-root .vlm-edge { transition: none; }
+}

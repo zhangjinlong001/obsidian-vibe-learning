@@ -1,0 +1,9 @@
+{
+  "id": "vibe-learning",
+  "name": "Vibe Learning",
+  "version": "1.1.0",
+  "minAppVersion": "1.6.0",
+  "description": "Trace prerequisites, constructions and applications across notes, inspect sources and keep a local history of study questions.",
+  "author": "zhangjinlong001",
+  "isDesktopOnly": true
+}

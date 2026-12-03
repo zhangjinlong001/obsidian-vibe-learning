@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data.json
+.obsidian/
+Vibe Learning/
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+*.sqlite*
+.env*
