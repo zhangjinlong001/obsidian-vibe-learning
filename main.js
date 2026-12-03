@@ -108,6 +108,16 @@ function buildGraph(notes) {
       continue;
     }
     const note = files[0], node = makeNode(note, id);
+    if (Object.hasOwn(note.frontmatter, "importance")) {
+      const raw = text(note.frontmatter.importance);
+      const value = Number(raw);
+      if (raw && Number.isFinite(value) && value >= 0 && value <= 100) {
+        node.importance = value;
+        node.importanceReason = "来自笔记的 importance 属性。";
+      } else {
+        warn(note, "已忽略无效的 importance 属性，请填写 0–100 之间的数值。");
+      }
+    }
     byId.set(id, node);
     byPath.set(stem(note.path), node);
     records.push({note, node});
@@ -525,6 +535,52 @@ function reference(node) {
   return [label, node.kind].filter(Boolean).join(' · ');
 }
 
+// Role weights describe *what* a note does. Importance describes its place
+// in the argument. Count distinct neighbours, never multiple citations of one.
+function importanceFor(nodes, edges, readingKinds = defaultReadingKinds, overrides = {}) {
+  const weak = new Set(readingKinds ?? defaultReadingKinds);
+  const stats = new Map(nodes.map(n => [n.id, {before:new Set(), after:new Set(), reading:new Set()}]));
+  for (const {source,target,kind} of edges) {
+    const a = stats.get(source), b = stats.get(target);
+    if (!a || !b || a===b) continue;
+    if (weak.has(kind)) {
+      a.reading.add(target); b.reading.add(source);
+    } else {
+      a.after.add(target); b.before.add(source);
+    }
+  }
+  const valid = n => Number.isFinite(n) && n >= 0 && n <= 100;
+  const result = new Map();
+  for (const n of nodes) {
+    const {before,after,reading} = stats.get(n.id);
+    for(const id of before) reading.delete(id);
+    for(const id of after) reading.delete(id);
+    const a=before.size, b=after.size, c=reading.size;
+    const major = /^(主定理|核心构造|main theorem|main result)$/i.test(n.kind);
+    const key = /^(定理|构造|问题|结论|研究对象|theorem|construction|question|result|conclusion|object)$/i.test(n.kind);
+    const prior = major ? 36 : key ? 14 : n.pool ? 4 : 0;
+    const connected = 48*(1-Math.exp(-(a+b)/4)) + 13*(1-Math.exp(-Math.min(a,b)/2));
+    const references = 13*(1-Math.exp(-c/4));
+    const auto = Math.min(90,Math.round(8+prior+connected+references));
+    const manual = Object.hasOwn(overrides,n.id) && valid(overrides[n.id]);
+    const score = manual ? overrides[n.id] : valid(n.importance) ? n.importance : auto;
+    const origin = manual ? '手动设定' : valid(n.importance) ? n.importanceReason || '笔记属性 importance' : '按节点类别和相邻关系估算';
+    result.set(n.id,{score, reason:origin+' · '+a+' 项逻辑输入，'+b+' 处后续用途，'+c+' 个阅读关联'});
+  }
+  return result;
+}
+
+function prominence(score,roleWeight) {
+  const value = Math.max(0,Math.min(1,score/100));
+  const t = roleWeight == null ? value : Math.max(0, Math.min(1,roleWeight/100))*(.36+.64*value);
+  return {
+    radius: +(7 + 25*Math.pow(t,1.4)).toFixed(2),
+    opacity: +(.50 + .50*Math.sqrt(t)).toFixed(3),
+    ink: Math.round(60+40*t),
+    halo: +(.01 + .20*t*t).toFixed(3)
+  };
+}
+
 function neighborhood(nodes, links, focus, mode, direction) {
   const index = new Map(nodes.map(n => [n.id, n]));
   const incoming = new Map(), outgoing = new Map();
@@ -568,7 +624,7 @@ function neighborhood(nodes, links, focus, mode, direction) {
   return { visible, edges, layer, incoming, outgoing };
 }
 
-function positions(data, focus, mode, aspect) {
+function positions(data, focus, mode, aspect, rank) {
   const { visible, layer, incoming, outgoing } = data;
   const result = new Map(), groups = [];
   const degree = n => (incoming.get(n.id)?.length || 0) + (outgoing.get(n.id)?.length || 0);
@@ -584,23 +640,26 @@ function positions(data, focus, mode, aspect) {
     // Pack variable-size groups by row. A single large source shouldn't set the
     // cell size for all of the small folders in a general-purpose vault.
     const items = [...buckets].map(([name, group]) => {
-      const radius = Math.sqrt(group.length - 1) * 51 + 35;
+      const radius = Math.sqrt(group.length - 1) * 52 + 52;
       return { name, group, radius, width: Math.max(310, radius * 2 + 70), height: radius * 2 + 148 };
     }).sort((a, b) => b.group.length - a.group.length || collator.compare(a.name, b.name));
     const area = items.reduce((sum, g) => sum + g.width * g.height, 0);
-    const target = Math.max(items[0].width, Math.sqrt(area * Math.min(3, Math.max(.6, aspect))) * 1.13);
+    const balanced = items.length===4 && aspect>=.85 && aspect<=2.35 && items[3].width>items[0].width*.5;
+    const target = balanced ? (items[0].width + items[1].width)*Math.min(1.45,Math.max(1,aspect*.90)) :
+      Math.max(items[0].width, Math.sqrt(area * Math.min(3, Math.max(.6, aspect))) * 1.13);
     let left = 0, top = 0, rowHeight = 0;
-    items.forEach(({name, group, radius, width, height}) => {
-      if (left && left + width > target) { top += rowHeight; left = 0; rowHeight = 0; }
-      const cx = left + width / 2, cy = top + radius + 70;
-      groups.push({name, x: cx, y: cy - radius - 20, count: group.length, width, only: group.length === 1 && group[0].id});
+    items.forEach(({name, group, radius, width, height},i) => {
+      if (balanced ? i===2 : left && left + width > target) { top += rowHeight; left = 0; rowHeight = 0; }
+      const cx = balanced ? target*(i%2===0 ? .25 : .75) : left+width/2;
+      const cy = top + radius + 70;
+      groups.push({name, x: cx, y: cy - radius - 20, cy, radius, count: group.length, width, members:group, only: group.length === 1 && group[0].id});
       left += width;
       rowHeight = Math.max(rowHeight, height);
-      group.sort((a, b) => degree(b) - degree(a) || byId(a, b));
+      group.sort((a, b) => rank(b) - rank(a) || degree(b) - degree(a) || byId(a, b));
       group.forEach((node, j) => {
         const angle = j * Math.PI * (3 - Math.sqrt(5));
-        const r = Math.sqrt(j) * 51;
-        result.set(node.id, {x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle), column: 0});
+        const r = Math.sqrt(j) * 52 + (j ? 22 : 0);
+        result.set(node.id, {x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle), groupX:cx, column: 0});
       });
     });
   } else {
@@ -658,6 +717,12 @@ module.exports = function mountMap(container, options = {}) {
   const focus = nodes.some(n => n.id === options.focus) ? options.focus : nodes[0].id;
   const data = neighborhood(nodes, edges, focus, mode, direction);
   const overview = mode === 'all', near = mode === 'near';
+  const scores = options.importanceScores || importanceFor(nodes, edges, readingLinks, options.importanceOverrides);
+  const ref = options.referenceLabel || reference;
+  const roleWeight = n => n.weights?.[highlightRole || primary(n, roles)] || 0;
+  const score = n => scores.get(n.id).score;
+  const visual = new Map(data.visible.map(n => [n.id, prominence(score(n),highlightRole ? roleWeight(n) : null)]));
+  const rank = n => visual.get(n.id).radius;
   const stage = html('div', root, 'vlm-stage');
   const chart = svg('svg', stage, {class: 'vlm-canvas', width: '100%', height: '100%', role: 'group',
     'aria-label': '逻辑关系图，点击节点切换焦点，点击箭头查阅依据'});
@@ -692,7 +757,19 @@ module.exports = function mountMap(container, options = {}) {
     const item = html('span', legend, 'vlm-code', role);
     item.style.setProperty('--vlm-dot', roleColors[role] || '#607d9b');
   }
-  html('span', legend, 'vlm-size-key', '大小随' + (highlightRole || '主角色') + '权重变化');
+  if(overview){
+    const key=html('span',legend,'vlm-size-key vlm-importance-key');
+    html('span',key,'',highlightRole ? highlightRole+'权重 × 重要度' : '重要度');
+    html('span',key,'','低');
+    for(const s of [10,50,100]){
+      const dot=html('i',key,'');
+      const style=prominence(s);
+      dot.style.width=dot.style.height=(style.radius*.46)+'px';
+      dot.style.opacity=style.opacity*style.ink/100;
+    }
+    html('span',key,'','高');
+    html('span',key,'vlm-ring-key','当前');
+  }else html('span', legend, 'vlm-size-key', '大小随' + (highlightRole || '主角色') + '权重变化');
   if (data.edges.some(e => readingLinks.has(e.kind))) html('span', legend, 'vlm-dashed-key', '虚线为阅读关联');
   if (data.visible.length === 1) html('div', stage, 'vlm-lone', '当前方向暂无连线');
 
@@ -732,12 +809,11 @@ module.exports = function mountMap(container, options = {}) {
     return lines;
   }
   const dimensions = stage.getBoundingClientRect();
-  const {result: pos, groups} = positions(data, focus, mode, dimensions.width / (dimensions.height || 1));
+  const {result: pos, groups} = positions(data, focus, mode, dimensions.width / (dimensions.height || 1), rank);
   const allById = new Map(data.visible.map(n => [n.id, n]));
   const nodeEls = new Map(), edgeEls = [];
   const singletons = new Set(groups.filter(g => g.count === 1).map(g => g.only));
-  const roleWeight = n => n.weights?.[highlightRole || primary(n, roles)] || 0;
-  const radius = n => (n.id === focus ? 16 : 5) + roleWeight(n) * 0.084;
+  const radius = n => overview ? rank(n) : (n.id === focus ? 16 : 5) + roleWeight(n) * 0.084;
   const groupLabels = groups.map(g => {
     const label = svg('text', titleLayer, {x: g.x, y: g.y, 'text-anchor': 'middle'}, ellipsis(g.name, 140) + ' · ' + g.count);
     svg('title', label, {}, g.name);
@@ -868,14 +944,22 @@ module.exports = function mountMap(container, options = {}) {
       transform: 'translate(' + x + ' ' + y + ')',
       class: 'vlm-node' + (isFocus ? ' vlm-chosen' : '') + (singletons.has(node.id) ? ' vlm-singleton' : '') +
         (highlightRole && !roleWeight(node) ? ' vlm-unweighted' : ''),
-      role: 'button', tabindex: 0, 'aria-label': node.title + '，' + reference(node)
+      role: 'button', tabindex: 0, 'data-importance':score(node),
+      'aria-label': node.title + '，' + ref(node) + '，重要度 ' + score(node)
     });
     nodeEls.set(node.id, el);
     el.style.setProperty('--vlm-dot', roleColors[name] || '#607d9b');
+    if (overview) {
+      const v = visual.get(node.id);
+      el.style.setProperty('--vlm-alpha',String(v.opacity));
+      el.style.setProperty('--vlm-ink',v.ink+'%');
+      el.style.setProperty('--vlm-glow',String(v.halo));
+      svg('circle',el,{r:Math.max(22,r+6),class:'vlm-touch'});
+    }
     svg('circle', el, {r: r + 8, class: 'vlm-halo'});
     svg('circle', el, {r: r + 4, class: 'vlm-outline'});
     svg('circle', el, {r, class: 'vlm-dot'});
-    if (isFocus) svg('circle', el, {r: 4, class: 'vlm-core'});
+    if (isFocus) svg('circle', el, {r: overview?Math.min(5,r*.28):4, class: 'vlm-core'});
     const side = near ? column !== 0 : Math.abs(column) === 2;
     const captionX = side ? Math.sign(column) * 23 : 0;
     const captionY = side ? -13 : r + (isFocus ? 28 : 16);
@@ -883,7 +967,7 @@ module.exports = function mountMap(container, options = {}) {
     const lines = wrap(node.title, isFocus ? 130 : side ? 166 : 150);
     const label = svg('g', el, {class: 'vlm-label', 'text-anchor': anchor});
     if (!singletons.has(node.id)) {
-      svg('text', label, {x: captionX, y: captionY, class: 'vlm-ref'}, ellipsis(reference(node), side ? 185 : 164));
+      svg('text', label, {x: captionX, y: captionY, class: 'vlm-ref'}, ellipsis(ref(node), side ? 185 : 164));
     }
     lines.forEach((line, i) => svg('text', label,
       {x: captionX, y: captionY + (singletons.has(node.id) ? 0 : 19) + i * 17, class: 'vlm-title'}, line));
@@ -893,13 +977,75 @@ module.exports = function mountMap(container, options = {}) {
     bind(el, () => onNode(node.id), event => {
       highlight(node.id);
       const weights = roles.filter(k => node.weights?.[k]).sort((a,b) => node.weights[b] - node.weights[a]);
-      const info = [(node.papers || []).join(' · '), weights.map(k => k + ' ' + node.weights[k]).join(' · ')];
+      const info = [ref(node), '重要度 '+score(node), weights.map(k => k + ' ' + node.weights[k]).join(' · ')];
       showTip(event, node.title, info.filter(Boolean).join(' ｜ '), node.locator);
     });
   }
   if (selected) highlight(null);
   world.classList.toggle('vlm-overview', overview);
   const center = pos.get(focus);
+  // Keep the most important titles readable at fit-to-window scale. Label
+  // geometry lives in screen coordinates so zoom never shrinks the type.
+  const captions = overview && svg('g',chart,{class:'vlm-captions','aria-hidden':'true'});
+  const headline = new Map();
+  for(const group of groups)group.members.forEach((n,i)=>headline.set(n.id,i));
+  const ordered=overview ? [...data.visible].sort((a,b)=>
+    Number(b.id===focus)-Number(a.id===focus) ||
+    headline.get(a.id)-headline.get(b.id) || rank(b)-rank(a)) : [];
+  function labelOverview(){
+    if(!overview)return;
+    const width=stage.clientWidth, height=stage.clientHeight;
+    const large=width>=800 && height>=520;
+    const count=scale>.65?10:large?3:2;
+    const limit=Math.max(4,Math.floor(width*height/17500));
+    const occupied=[{x:width-135,y:0,w:135,h:48}];
+    for(const g of groups)occupied.push({x:tx+scale*g.x-67,y:ty+scale*g.y-16,w:134,h:23});
+    const points=ordered.map(n=>({n,x:tx+pos.get(n.id).x*scale,y:ty+pos.get(n.id).y*scale,
+      r:radius(n)*scale})).filter(p=>p.x>=0 && p.x<width && p.y>=0 && p.y<height);
+    const blocked=points.filter(p=>p.r>=5 || p.n.id===focus || headline.get(p.n.id)<3);
+    function intersects(box,a) {
+      return box.x<a.x+a.w && box.x+box.w>a.x && box.y<a.y+a.h && box.y+box.h>a.y;
+    }
+    const fragment=doc.createDocumentFragment();
+    let placed=0, attempts=0;
+    for(const {x,y,r,n} of points){
+      if(placed>=limit)break;
+      const place=headline.get(n.id), chosen=n.id===focus;
+      if(!chosen && ((place>=count && scale<.68) || (highlightRole && !roleWeight(n))))continue;
+      if(!chosen && place>0 && score(n)<30 && scale<.68)continue;
+      if(++attempts>limit*5)break;
+      const text=ellipsis(n.shortLabel || n.title,large ? 180 : 148);
+      const w=Math.ceil(cx.measureText(text).width)+6,h=19;
+      if(!text)continue;
+      const g=pos.get(n.id);
+      const side=g.x>=g.groupX ? 1 : -1;
+      let best=null,cost=Infinity;
+      for (const dir of [side,-side]) {
+        for(const shift of [0,-20,20,-39,39,-59,59]){
+          const gap=r+9+Math.abs(shift)*.4;
+          const box={x:x+dir*gap-(dir<0?w:0),y:y-h/2+shift,w,h};
+          if(box.x<4 || box.y<3 || box.x+w>width-4 || box.y+h>height-3)continue;
+          if(occupied.some(a=>intersects(box,a)))continue;
+          let penalty=Math.abs(shift)*.26+(dir===side?0:3);
+          for(const p of blocked){
+            const size=p.r+2;
+            if(intersects(box,{x:p.x-size,y:p.y-size,w:2*size,h:2*size}))penalty+=80;
+          }
+          if(penalty<cost){best={box,dir};cost=penalty;}
+        }
+      }
+      if(!best || (!chosen && cost>=80))continue;
+      const {box,dir}=best;
+      const endX=dir>0?box.x:box.x+w, endY=box.y+h/2;
+      const dx=endX-x,dy=endY-y, k=(r+2)/(Math.hypot(dx,dy)||1);
+      const el=svg('g',fragment,{class:chosen?'vlm-focused':'vlm-featured'});
+      svg('path',el,{d:'M'+(x+k*dx)+','+(y+k*dy)+' L'+endX+','+endY});
+      svg('text',el,{x:endX+dir*3,y:endY+4,'text-anchor':dir>0?'start':'end'},text);
+      occupied.push(box);
+      placed++;
+    }
+    captions.replaceChildren(fragment);
+  }
   function transform() {
     world.setAttribute('transform', 'translate(' + tx + ' ' + ty + ') scale(' + scale + ')');
     world.classList.toggle('vlm-far', scale < (overview ? .62 : .48));
@@ -907,6 +1053,7 @@ module.exports = function mountMap(container, options = {}) {
     groupLabels.forEach((title, i) => {
       title.style.fontSize = Math.min(groups[i].width / 15, 112, Math.max(17, 14 / scale)) + 'px';
     });
+    labelOverview();
   }
   function fit(initial = false) {
     const width = stage.clientWidth, height = stage.clientHeight;
@@ -961,6 +1108,9 @@ module.exports = function mountMap(container, options = {}) {
   fit(true);
   return {destroy() {observer.disconnect(); root.remove();}, fit: () => fit()};
 };
+
+module.exports.importanceFor = importanceFor;
+module.exports.prominence = prominence;
 
 },
 "./examples": function(module,exports,require){
@@ -1070,7 +1220,7 @@ class NodePicker extends Modal {
       for (const n of rows) {
         const r = button(results,n.title,()=>{ modal.close(); view.focusNode(n.id); },"vl-result");
         const tag = role.value||topRole(n);
-        r.createEl("small",{text:[n.id,n.papers.join(" · "),tag+" "+n.weights[tag],progress[n.id]||"未学"].filter(Boolean).join("　")});
+        r.createEl("small",{text:[n.id,n.papers.join(" · "),"重要度 "+view.importanceScores.get(n.id).score,tag+" "+n.weights[tag],progress[n.id]||"未学"].filter(Boolean).join("　")});
       }
       if (!rows.length) results.createDiv({text:"没有符合这组条件的节点。",cls:"vl-hint"});
     }
@@ -1116,6 +1266,48 @@ class LogicView extends ItemView {
     this.overrides=read(this.plugin.weights,{});
     this.nodes=this.graph.nodes.map(n=>({...n,weights:{...n.weights,...this.overrides[n.id]}}));
     this.lookup=new Map(this.nodes.map(n=>[n.id,n]));
+    this.refreshImportance();
+  }
+  refreshImportance(){
+    this.importanceOverrides=Object.assign(Object.create(null),read(this.plugin.importance,{}));
+    this.importanceScores=this.plugin.mount.importanceFor(this.nodes,this.graph.edges,this.graph.readingKinds,this.importanceOverrides);
+  }
+  saveImportance(id,value){
+    const overrides=Object.assign(Object.create(null),read(this.plugin.importance,{}));
+    if(value===undefined)delete overrides[id];
+    else if(Number.isFinite(value) && value>=0 && value<=100)overrides[id]=value;
+    else throw Error("全图重要度应在 0–100 之间。");
+    write(this.plugin.importance,overrides);
+    this.refreshImportance();
+    this.redrawMap();
+  }
+  importanceEditor(body,n,badge){
+    body.createEl("h4",{text:"全图重要度"});
+    const row=body.createDiv("vl-slider");
+    row.createSpan({text:"分值"});
+    const slider=row.createEl("input",{attr:{type:"range",min:"0",max:"100",step:"1","aria-label":"全图重要度"}});
+    const val=row.createEl("strong");
+    const reason=body.createDiv("vl-explain");
+    const reset=button(body,"恢复建议重要度",()=>commit());
+    const update=()=>{
+      const item=this.importanceScores.get(n.id);
+      slider.value=String(item.score);
+      val.setText(String(item.score));
+      reason.setText(item.reason);
+      reset.disabled=!Object.hasOwn(this.importanceOverrides,n.id);
+      badge.setText("全图重要度 "+item.score);
+      badge.setAttribute("aria-label","全图重要度 "+item.score);
+      badge.title=item.reason;
+    };
+    const commit=value=>{
+      try{this.saveImportance(n.id,value);}
+      catch(error){report(error);}
+      update();
+    };
+    slider.oninput=()=>val.setText(slider.value);
+    slider.onchange=()=>commit(Number(slider.value));
+    update();
+    body.createEl("h4",{text:"角色权重"});
   }
   restoreReply(key){
     this.replyTo=key && this.plugin.study.run("history",this.id).records.find(r=>r.id===key);
@@ -1189,6 +1381,7 @@ class LogicView extends ItemView {
     this.map?.destroy();
     this.canvas.empty();
     this.map=this.plugin.mount(this.canvas,{nodes:this.nodes,edges:this.graph.edges,roles:this.graph.roles,readingKinds:this.graph.readingKinds,focus:this.id,mode:this.mode,direction:this.direction,highlightRole:this.role,
+      importanceScores:this.importanceScores,
       selectedEdge:this.edge?.id,onNode:id=>this.focusNode(id),
       onEdge:e=>{
         const id=[e.source,e.target].includes(this.id)?this.id:e.target;
@@ -1252,7 +1445,12 @@ class LogicView extends ItemView {
     tag.createSpan({text:n.papers.join(" · ")||"共享"});
     tag.createSpan({text:n.kind});
     el.createEl("h3",{text:n.title});
-    el.createDiv({cls:"vl-id",text:n.id});
+    const idLine=el.createDiv("vl-id");
+    idLine.addClass("vl-line");
+    idLine.createSpan({text:n.id});
+    const importance=this.importanceScores.get(n.id);
+    const badge=button(idLine,"全图重要度 "+importance.score,()=>{this.panel="weights";this.details();},"vl-link");
+    badge.title=importance.reason;
     const input=el.createDiv("vl-askline");
     button(input,"在桌面对话追问",()=>{this.panel="chat";this.details();this.side.querySelector("textarea")?.focus();},"mod-cta","messages-square");
     button(input,"复制节点引用",()=>this.copyRef(n),"vl-icon","copy");
@@ -1270,6 +1468,7 @@ class LogicView extends ItemView {
       body.createDiv({text:[e.locator,e.evidence].filter(Boolean).join(" · "),cls:"vl-hint"});
       this.sources(body,e);
     } else if(this.panel==="weights"){
+      this.importanceEditor(body,n,badge);
       body.createDiv({text:"各角色独立计分，范围 0–100。调整后会保存到知识库。",cls:"vl-hint"});
       for(const role of this.graph.roles){
         const row=body.createDiv("vl-slider");
@@ -1514,6 +1713,7 @@ module.exports=class VibeLearning extends Plugin {
     this.study=new Study(study,DATA);
     this.current=this.study.current;
     this.weights=path.join(study,"weights.json");
+    this.importance=path.join(study,"importance.json");
     this.graphFile=path.join(study,"graph.json");
     this.mount=mountMap;
     this.registerView(VIEW,leaf=>new LogicView(leaf,this));

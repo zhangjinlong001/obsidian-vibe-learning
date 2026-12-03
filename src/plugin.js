@@ -82,7 +82,7 @@ class NodePicker extends Modal {
       for (const n of rows) {
         const r = button(results,n.title,()=>{ modal.close(); view.focusNode(n.id); },"vl-result");
         const tag = role.value||topRole(n);
-        r.createEl("small",{text:[n.id,n.papers.join(" · "),tag+" "+n.weights[tag],progress[n.id]||"未学"].filter(Boolean).join("　")});
+        r.createEl("small",{text:[n.id,n.papers.join(" · "),"重要度 "+view.importanceScores.get(n.id).score,tag+" "+n.weights[tag],progress[n.id]||"未学"].filter(Boolean).join("　")});
       }
       if (!rows.length) results.createDiv({text:"没有符合这组条件的节点。",cls:"vl-hint"});
     }
@@ -128,6 +128,48 @@ class LogicView extends ItemView {
     this.overrides=read(this.plugin.weights,{});
     this.nodes=this.graph.nodes.map(n=>({...n,weights:{...n.weights,...this.overrides[n.id]}}));
     this.lookup=new Map(this.nodes.map(n=>[n.id,n]));
+    this.refreshImportance();
+  }
+  refreshImportance(){
+    this.importanceOverrides=Object.assign(Object.create(null),read(this.plugin.importance,{}));
+    this.importanceScores=this.plugin.mount.importanceFor(this.nodes,this.graph.edges,this.graph.readingKinds,this.importanceOverrides);
+  }
+  saveImportance(id,value){
+    const overrides=Object.assign(Object.create(null),read(this.plugin.importance,{}));
+    if(value===undefined)delete overrides[id];
+    else if(Number.isFinite(value) && value>=0 && value<=100)overrides[id]=value;
+    else throw Error("全图重要度应在 0–100 之间。");
+    write(this.plugin.importance,overrides);
+    this.refreshImportance();
+    this.redrawMap();
+  }
+  importanceEditor(body,n,badge){
+    body.createEl("h4",{text:"全图重要度"});
+    const row=body.createDiv("vl-slider");
+    row.createSpan({text:"分值"});
+    const slider=row.createEl("input",{attr:{type:"range",min:"0",max:"100",step:"1","aria-label":"全图重要度"}});
+    const val=row.createEl("strong");
+    const reason=body.createDiv("vl-explain");
+    const reset=button(body,"恢复建议重要度",()=>commit());
+    const update=()=>{
+      const item=this.importanceScores.get(n.id);
+      slider.value=String(item.score);
+      val.setText(String(item.score));
+      reason.setText(item.reason);
+      reset.disabled=!Object.hasOwn(this.importanceOverrides,n.id);
+      badge.setText("全图重要度 "+item.score);
+      badge.setAttribute("aria-label","全图重要度 "+item.score);
+      badge.title=item.reason;
+    };
+    const commit=value=>{
+      try{this.saveImportance(n.id,value);}
+      catch(error){report(error);}
+      update();
+    };
+    slider.oninput=()=>val.setText(slider.value);
+    slider.onchange=()=>commit(Number(slider.value));
+    update();
+    body.createEl("h4",{text:"角色权重"});
   }
   restoreReply(key){
     this.replyTo=key && this.plugin.study.run("history",this.id).records.find(r=>r.id===key);
@@ -201,6 +243,7 @@ class LogicView extends ItemView {
     this.map?.destroy();
     this.canvas.empty();
     this.map=this.plugin.mount(this.canvas,{nodes:this.nodes,edges:this.graph.edges,roles:this.graph.roles,readingKinds:this.graph.readingKinds,focus:this.id,mode:this.mode,direction:this.direction,highlightRole:this.role,
+      importanceScores:this.importanceScores,
       selectedEdge:this.edge?.id,onNode:id=>this.focusNode(id),
       onEdge:e=>{
         const id=[e.source,e.target].includes(this.id)?this.id:e.target;
@@ -264,7 +307,12 @@ class LogicView extends ItemView {
     tag.createSpan({text:n.papers.join(" · ")||"共享"});
     tag.createSpan({text:n.kind});
     el.createEl("h3",{text:n.title});
-    el.createDiv({cls:"vl-id",text:n.id});
+    const idLine=el.createDiv("vl-id");
+    idLine.addClass("vl-line");
+    idLine.createSpan({text:n.id});
+    const importance=this.importanceScores.get(n.id);
+    const badge=button(idLine,"全图重要度 "+importance.score,()=>{this.panel="weights";this.details();},"vl-link");
+    badge.title=importance.reason;
     const input=el.createDiv("vl-askline");
     button(input,"在桌面对话追问",()=>{this.panel="chat";this.details();this.side.querySelector("textarea")?.focus();},"mod-cta","messages-square");
     button(input,"复制节点引用",()=>this.copyRef(n),"vl-icon","copy");
@@ -282,6 +330,7 @@ class LogicView extends ItemView {
       body.createDiv({text:[e.locator,e.evidence].filter(Boolean).join(" · "),cls:"vl-hint"});
       this.sources(body,e);
     } else if(this.panel==="weights"){
+      this.importanceEditor(body,n,badge);
       body.createDiv({text:"各角色独立计分，范围 0–100。调整后会保存到知识库。",cls:"vl-hint"});
       for(const role of this.graph.roles){
         const row=body.createDiv("vl-slider");
@@ -526,6 +575,7 @@ module.exports=class VibeLearning extends Plugin {
     this.study=new Study(study,DATA);
     this.current=this.study.current;
     this.weights=path.join(study,"weights.json");
+    this.importance=path.join(study,"importance.json");
     this.graphFile=path.join(study,"graph.json");
     this.mount=mountMap;
     this.registerView(VIEW,leaf=>new LogicView(leaf,this));

@@ -103,6 +103,16 @@ function buildGraph(notes) {
       continue;
     }
     const note = files[0], node = makeNode(note, id);
+    if (Object.hasOwn(note.frontmatter, "importance")) {
+      const raw = text(note.frontmatter.importance);
+      const value = Number(raw);
+      if (raw && Number.isFinite(value) && value >= 0 && value <= 100) {
+        node.importance = value;
+        node.importanceReason = "来自笔记的 importance 属性。";
+      } else {
+        warn(note, "已忽略无效的 importance 属性，请填写 0–100 之间的数值。");
+      }
+    }
     byId.set(id, node);
     byPath.set(stem(note.path), node);
     records.push({note, node});

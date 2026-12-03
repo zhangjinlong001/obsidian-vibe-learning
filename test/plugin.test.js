@@ -146,6 +146,17 @@ test("demo is repeatable, preserves edits and supports two-way study selection",
   const view = plugin.makeView({});
   view.load();
   view.draw = () => {};
+  view.redrawMap = () => {};
+  const initial = view.importanceScores.get(edge.target).score;
+  const roleWeights = {...view.lookup.get(edge.target).weights};
+  view.saveImportance(edge.source, 13);
+  view.saveImportance(edge.target, 100);
+  view.load();
+  assert.equal(view.importanceScores.get(edge.target).score,100);
+  view.saveImportance(edge.target, undefined);
+  assert.equal(view.importanceScores.get(edge.target).score,initial);
+  assert.equal(view.importanceScores.get(edge.source).score,13);
+  assert.deepEqual(view.lookup.get(edge.target).weights,roleWeights);
   view.watch();
   assert.equal(view.edge.id, edge.id);
   assert.equal(view.panel, "edge");

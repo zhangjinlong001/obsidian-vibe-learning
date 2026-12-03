@@ -138,16 +138,41 @@
 .vlm-root .vlm-edge text { font-size: 10.5px; fill: var(--vlm-muted); font-weight: 500; }
 .vlm-root .vlm-edge.vlm-active text { fill: var(--vlm-accent); }
 .vlm-root .vlm-edge.vlm-active .vlm-line, .vlm-root .vlm-edge:focus-visible .vlm-line { stroke: var(--vlm-accent); stroke-width: 2.3; }
-.vlm-root .vlm-overview .vlm-edge:not(.vlm-active) { opacity: .27; }
-.vlm-root .vlm-overview .vlm-edge.vlm-direct:not(.vlm-active) { opacity: .9; }
-.vlm-root .vlm-overview .vlm-node .vlm-dot { stroke: var(--vlm-dot); stroke-width: 9; }
+.vlm-root .vlm-overview .vlm-edge:not(.vlm-active) { opacity: .34; }
+.vlm-root .vlm-overview .vlm-edge.vlm-reading:not(.vlm-active) { opacity: .13; }
+.vlm-root .vlm-overview .vlm-edge.vlm-direct:not(.vlm-active) { opacity: .8; }
+.vlm-root .vlm-overview .vlm-edge .vlm-line { stroke-width: 2; }
+.vlm-root .vlm-overview .vlm-edge.vlm-active .vlm-line { stroke-width: 4; }
+.vlm-root .vlm-touch { fill:transparent; pointer-events:all; }
+.vlm-root .vlm-overview .vlm-halo { fill-opacity:var(--vlm-glow); }
+.vlm-root .vlm-overview .vlm-node .vlm-dot {
+  fill:color-mix(in srgb,var(--vlm-dot) var(--vlm-ink),var(--vlm-surface));
+  fill-opacity:var(--vlm-alpha);
+}
+.vlm-root .vlm-overview .vlm-node:is(.vlm-active,:focus-visible,:hover) .vlm-dot {
+  fill:var(--vlm-dot); fill-opacity:1;
+}
+.vlm-root .vlm-overview .vlm-node.vlm-chosen .vlm-outline {
+  stroke: var(--vlm-accent); stroke-width:2; vector-effect:non-scaling-stroke;
+}
+.vlm-root .vlm-overview .vlm-node.vlm-chosen .vlm-halo { fill:var(--vlm-surface); fill-opacity:1; }
+.vlm-root .vlm-overview .vlm-node.vlm-chosen .vlm-core { fill:var(--vlm-surface); }
 .vlm-root .vlm-overview .vlm-edge.vlm-direct .vlm-line { stroke: var(--vlm-accent); stroke-width: 3; }
 .vlm-root .vlm-tracing .vlm-edge:not(.vlm-active) { opacity: .15; }
 .vlm-root .vlm-tracing .vlm-node:not(.vlm-active):not(.vlm-chosen) { opacity: .38; }
 .vlm-root .vlm-group-titles text { fill: var(--vlm-muted); font-weight: 600; }
 .vlm-root .vlm-far .vlm-node:not(.vlm-active) .vlm-label,
 .vlm-root .vlm-far .vlm-edge text { display: none; }
-.vlm-root .vlm-overview .vlm-node:not(.vlm-singleton):not(.vlm-chosen):not(:hover):not(:focus-visible) .vlm-label { display: none; }
+.vlm-root .vlm-overview .vlm-node .vlm-label { display: none; }
+.vlm-root .vlm-importance-key {display:inline-flex;gap:5px;align-items:center}
+.vlm-root .vlm-importance-key i {background:var(--vlm-accent);border-radius:50%}
+.vlm-root .vlm-ring-key {display:inline-flex;align-items:center;gap:4px;margin-left:6px}
+.vlm-root .vlm-ring-key:before {content:"";height:10px;width:10px;border-radius:50%;border:2px solid var(--vlm-accent)}
+.vlm-root .vlm-captions {pointer-events:none}
+.vlm-root .vlm-captions text {fill:var(--vlm-copy);font-size:12px;font-weight:570;paint-order:stroke;stroke:var(--vlm-surface);stroke-width:4px;stroke-linejoin:round}
+.vlm-root .vlm-captions path {stroke:var(--vlm-muted);stroke-width:1;fill:none;opacity:.88}
+.vlm-root .vlm-captions .vlm-focused text {fill:var(--vlm-accent);font-weight:700}
+.vlm-root .vlm-captions .vlm-focused path {stroke:var(--vlm-accent);opacity:1}
 .vlm-root .vlm-controls {
   position: absolute;
   right: 12px;
